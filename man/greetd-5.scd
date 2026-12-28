@@ -47,6 +47,20 @@ This section contains terminal configuration.
 
 	Default is true.
 
+*graphics* = true|false
+	Whether or not to put *vt* in graphics mode before starting the greeter
+	and the user sessions, instead of leaving that to the display server.
+	This avoids showing an empty text console until the display server is
+	ready.
+
+	Textual greeters and sessions are not visible in graphics mode. Until the
+	display server takes control of the VT, it is not possible to switch to
+	another VT. Text mode is restored when the session ends.
+
+	Only enable this if the greeter and all sessions are graphical.
+
+	Default is false.
+
 ## general
 
 This section contains general configuration that does not fit in other sections

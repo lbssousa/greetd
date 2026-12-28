@@ -11,7 +11,6 @@ use std::{
     os::unix::io::{BorrowedFd, RawFd},
 };
 
-#[allow(dead_code)]
 pub enum KdMode {
     Text,
     Graphics,
@@ -35,6 +34,32 @@ impl Drop for Terminal {
     fn drop(&mut self) {
         if self.autoclose {
             close(self.fd).unwrap();
+        }
+    }
+}
+
+/// Returns a VT to text mode when dropped, so that a session that never took
+/// over the display does not leave behind a VT that cannot be switched away
+/// from.
+pub struct GraphicsModeGuard {
+    path: String,
+}
+
+impl GraphicsModeGuard {
+    pub fn new(path: &str) -> GraphicsModeGuard {
+        GraphicsModeGuard {
+            path: path.to_string(),
+        }
+    }
+}
+
+impl Drop for GraphicsModeGuard {
+    fn drop(&mut self) {
+        // Open the terminal anew, as existing file descriptors may have been
+        // hung up at the end of the session.
+        let res = Terminal::open(&self.path).and_then(|term| term.restore_text_mode());
+        if let Err(e) = res {
+            eprintln!("unable to restore text mode: {e}");
         }
     }
 }
@@ -114,6 +139,27 @@ impl Terminal {
     pub fn vt_waitactive(&self, target_vt: usize) -> Result<(), Error> {
         if let Err(v) = unsafe { ioctl::vt_waitactive(self.fd, target_vt as i32) } {
             return Err(format!("terminal: unable to wait for activation: {v}").into());
+        }
+        Ok(())
+    }
+
+    /// Return this VT to text mode, unless a display server controls it. The
+    /// kernel refuses to switch away from a VT that is in graphics mode and
+    /// VT_AUTO. A controlled VT is in VT_PROCESS instead, and restoring it is
+    /// up to whoever controls it.
+    fn restore_text_mode(&self) -> Result<(), Error> {
+        let mut mode = ioctl::vt_mode {
+            mode: ioctl::VT_AUTO,
+            waitv: 0,
+            relsig: 0,
+            acqsig: 0,
+            frsig: 0,
+        };
+        if let Err(v) = unsafe { ioctl::vt_getmode(self.fd, &mut mode) } {
+            return Err(format!("terminal: unable to get vt mode: {v}").into());
+        }
+        if mode.mode == ioctl::VT_AUTO {
+            self.kd_setmode(KdMode::Text)?;
         }
         Ok(())
     }

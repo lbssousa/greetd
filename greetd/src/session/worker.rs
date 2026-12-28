@@ -31,6 +31,7 @@ pub enum TerminalMode {
         path: String,
         vt: usize,
         switch: bool,
+        graphics: bool,
     },
     Stdin,
 }
@@ -176,9 +177,15 @@ fn worker(sock: &UnixDatagram) -> Result<(), Error> {
     // Make this process a session leader.
     setsid().map_err(|e| format!("unable to become session leader: {e}"))?;
 
-    match tty {
-        TerminalMode::Stdin => (),
-        TerminalMode::Terminal { path, vt, switch } => {
+    // Held until the session has been closed, or until we fail to start it.
+    let _graphics_guard = match tty {
+        TerminalMode::Stdin => None,
+        TerminalMode::Terminal {
+            path,
+            vt,
+            switch,
+            graphics,
+        } => {
             // Tell PAM what TTY we're targeting, which is used by logind.
             pam.set_item(PamItemType::TTY, &format!("tty{vt}"))?;
             pam.putenv(&format!("XDG_VTNR={vt}"))?;
@@ -189,7 +196,17 @@ fn worker(sock: &UnixDatagram) -> Result<(), Error> {
             // Set the target VT mode to text for compatibility. Other login managers
             // set this to graphics, but that disallows start of textual applications,
             // which greetd aims to support.
-            target_term.kd_setmode(terminal::KdMode::Text)?;
+            //
+            // If the configuration promises that all sessions are graphical, use
+            // graphics mode, so that the empty text console is not shown until the
+            // session takes over the display.
+            let guard = if graphics {
+                target_term.kd_setmode(terminal::KdMode::Graphics)?;
+                Some(terminal::GraphicsModeGuard::new(&path))
+            } else {
+                target_term.kd_setmode(terminal::KdMode::Text)?;
+                None
+            };
 
             // Clear TTY so that it will be empty when we switch to it.
             target_term.term_clear()?;
@@ -204,8 +221,9 @@ fn worker(sock: &UnixDatagram) -> Result<(), Error> {
             // Connect std(in|out|err), and make this our controlling TTY.
             target_term.term_connect_pipes()?;
             target_term.term_take_ctty()?;
+            guard
         }
-    }
+    };
 
     // PAM has to be provided a bunch of environment variables before
     // open_session. We pass any environment variables from our greeter
