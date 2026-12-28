@@ -4,7 +4,7 @@ use nix::{
     sys::wait::waitpid,
     unistd::{execve, fork, initgroups, setgid, setsid, setuid, ForkResult},
 };
-use pam_sys::{PamFlag, PamItemType};
+use pam_sys::{PamFlag, PamItemType, PamReturnCode};
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -130,7 +130,17 @@ fn worker(sock: &UnixDatagram) -> Result<(), Error> {
     if authenticate {
         pam.authenticate(PamFlag::NONE)?;
     }
-    pam.acct_mgmt(PamFlag::NONE)?;
+    if let Err(e) = pam.acct_mgmt(PamFlag::NONE) {
+        // An expired password (e.g. `chage -d 0`) is changed in the same
+        // conversation, before setcred/open_session, as login(1) and GDM do.
+        // Only when authenticating: sessions started without a greeter
+        // (initial_session) have nobody to answer the prompts.
+        if authenticate && pam.last_code() == PamReturnCode::NEW_AUTHTOK_REQD {
+            pam.chauthtok(PamFlag::CHANGE_EXPIRED_AUTHTOK)?;
+        } else {
+            return Err(e.into());
+        }
+    }
 
     // Not the credentials you think.
     pam.setcred(PamFlag::ESTABLISH_CRED)?;
