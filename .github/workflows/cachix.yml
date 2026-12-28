@@ -1,0 +1,46 @@
+# Builds greetd and pushes it to the lbssousa-noctalia Cachix, with the nixpkgs
+# locked by lbssousa/noctalia-nix (the one the hosts use): with any other, the
+# derivation differs and the hosts would not find it in the cache.
+#
+# Needs the CACHIX_AUTH_TOKEN secret; without it, builds without pushing.
+name: cachix
+
+on:
+  push:
+    branches: [nix-config]
+  schedule:
+    # noctalia-nix updates its nixpkgs daily, starting at 04:17 UTC.
+    - cron: "47 6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: cachix
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            accept-flake-config = true
+
+      - uses: cachix/cachix-action@v16
+        with:
+          name: lbssousa-noctalia
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+      - name: Build
+        run: |
+          rev=$(curl -fsSL https://raw.githubusercontent.com/lbssousa/noctalia-nix/main/flake.lock |
+            jq -er '.nodes[.nodes.root.inputs.nixpkgs].locked.rev')
+          echo "nixpkgs $rev" >> "$GITHUB_STEP_SUMMARY"
+          nix build .#greetd -L --no-link --print-out-paths \
+            --override-input nixpkgs "github:nixos/nixpkgs/$rev" | tee -a "$GITHUB_STEP_SUMMARY"
