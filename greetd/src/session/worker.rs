@@ -134,7 +134,9 @@ fn worker(sock: &UnixDatagram) -> Result<(), Error> {
         pam.authenticate(PamFlag::NONE)?;
     }
     match pam.acct_mgmt(PamFlag::NONE) {
-        Err(PamError::NewAuthTokenRequired(_)) => {
+        // Only when authenticating: sessions started without a greeter have
+        // nobody to answer the prompts.
+        Err(PamError::NewAuthTokenRequired(_)) if authenticate => {
             pam.change_auth_token(PamFlag::CHANGE_EXPIRED_AUTHTOK)?;
         }
         Err(e) => return Err(e.into()),
