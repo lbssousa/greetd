@@ -50,6 +50,7 @@ pub struct ConfigInternal {
 pub struct ConfigTerminal {
     pub vt: VtSelection,
     pub switch: bool,
+    pub graphics: bool,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -186,6 +187,11 @@ fn parse_config(config_str: &str) -> Result<ConfigFile, Error> {
                 .unwrap_or(&"true")
                 .parse()
                 .map_err(|e| format!("could not parse switch: {}", e))?,
+            graphics: section
+                .get("graphics")
+                .unwrap_or(&"false")
+                .parse()
+                .map_err(|e| format!("could not parse graphics: {}", e))?,
         }),
         None => Err("no terminal specified"),
     }?;
@@ -293,6 +299,7 @@ command = \"agreety\"
                 terminal: ConfigTerminal {
                     vt: VtSelection::Specific(1),
                     switch: true,
+                    graphics: false,
                 },
                 default_session: ConfigSession {
                     command: "agreety".to_string(),
@@ -322,6 +329,7 @@ user = \"john\"
                 terminal: ConfigTerminal {
                     vt: VtSelection::Specific(1),
                     switch: true,
+                    graphics: false,
                 },
                 default_session: ConfigSession {
                     command: "agreety".to_string(),
@@ -355,6 +363,7 @@ runfile = \"/path/to/greetd.state\"
                 terminal: ConfigTerminal {
                     vt: VtSelection::Specific(1),
                     switch: true,
+                    graphics: false,
                 },
                 default_session: ConfigSession {
                     command: "agreety".to_string(),
@@ -399,6 +408,7 @@ vt = 1
                 terminal: ConfigTerminal {
                     vt: VtSelection::Specific(1),
                     switch: true,
+                    graphics: false,
                 },
                 default_session: ConfigSession {
                     command: "agreety".to_string(),
@@ -423,6 +433,7 @@ vt = next
                 terminal: ConfigTerminal {
                     vt: VtSelection::Next,
                     switch: true,
+                    graphics: false,
                 },
                 default_session: ConfigSession {
                     command: "agreety".to_string(),
@@ -447,6 +458,7 @@ vt = current
                 terminal: ConfigTerminal {
                     vt: VtSelection::Current,
                     switch: true,
+                    graphics: false,
                 },
                 default_session: ConfigSession {
                     command: "agreety".to_string(),
@@ -457,6 +469,20 @@ vt = current
                 initial_session: None,
             }
         );
+    }
+
+    #[test]
+    fn terminal_graphics() {
+        let parse = |graphics: &str| {
+            parse_config(&format!(
+                "[terminal]\nvt = 1\n{}\n[default_session]\ncommand = \"agreety\"\n",
+                graphics
+            ))
+        };
+        assert!(!parse("").unwrap().terminal.graphics);
+        assert!(!parse("graphics = false").unwrap().terminal.graphics);
+        assert!(parse("graphics = true").unwrap().terminal.graphics);
+        assert!(parse("graphics = maybe").is_err());
     }
 
     #[test]

@@ -127,6 +127,7 @@ fn get_tty(config: &Config) -> Result<TerminalMode, Error> {
                         path: term_name,
                         vt,
                         switch: false,
+                        graphics: config.file.terminal.graphics,
                     }
                 }
                 Ok(term_name) if term_name.starts_with(PTS_PREFIX) => {
@@ -143,6 +144,7 @@ fn get_tty(config: &Config) -> Result<TerminalMode, Error> {
                         path: format!("/dev/tty{}", vt),
                         vt,
                         switch: false,
+                        graphics: config.file.terminal.graphics,
                     }
                 }
             }
@@ -157,6 +159,7 @@ fn get_tty(config: &Config) -> Result<TerminalMode, Error> {
                 path: format!("/dev/tty{}", vt),
                 vt,
                 switch: config.file.terminal.switch,
+                graphics: config.file.terminal.graphics,
             }
         }
         VtSelection::None => TerminalMode::Stdin,
@@ -164,6 +167,7 @@ fn get_tty(config: &Config) -> Result<TerminalMode, Error> {
             path: format!("/dev/tty{}", vt),
             vt,
             switch: config.file.terminal.switch,
+            graphics: config.file.terminal.graphics,
         },
     };
     return Ok(term);
@@ -233,6 +237,17 @@ pub async fn main(config: Config) -> Result<(), Error> {
 
     let term_mode = get_tty(&config)?;
 
+    // The session worker restores text mode when a session ends, but not if it
+    // is killed, such as when the service is stopped.
+    let _graphics_guard = match &term_mode {
+        TerminalMode::Terminal {
+            path,
+            graphics: true,
+            ..
+        } => Some(terminal::GraphicsModeGuard::new(path)),
+        _ => None,
+    };
+
     if !config.file.terminal.switch {
         wait_vt(&term_mode).map_err(|e| format!("unable to wait VT: {}", e))?;
     }
@@ -268,6 +283,7 @@ pub async fn main(config: Config) -> Result<(), Error> {
     let mut child = signal(SignalKind::child()).expect("unable to listen for SIGCHLD");
     let mut term = signal(SignalKind::terminate()).expect("unable to listen for SIGTERM");
     let mut int = signal(SignalKind::interrupt()).expect("unable to listen for SIGINT");
+    let mut hup = signal(SignalKind::hangup()).expect("unable to listen for SIGHUP");
 
     loop {
         tokio::select! {
@@ -278,6 +294,11 @@ pub async fn main(config: Config) -> Result<(), Error> {
                 break;
             }
             _ = int.recv() => {
+                ctx.terminate().await.map_err(|e| format!("terminate: {}", e))?;
+                break;
+            }
+            // systemd sends this along with SIGTERM if SendSIGHUP is set.
+            _ = hup.recv() => {
                 ctx.terminate().await.map_err(|e| format!("terminate: {}", e))?;
                 break;
             }
