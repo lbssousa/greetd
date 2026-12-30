@@ -258,6 +258,7 @@ pub async fn main(config: Config) -> Result<(), Error> {
         greeter_service.to_string(),
         service.to_string(),
         term_mode.clone(),
+        config.file.general.include_greeter_time,
         config.file.general.source_profile,
         config.file.general.runfile,
         listener_path,

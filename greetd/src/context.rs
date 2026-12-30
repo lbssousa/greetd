@@ -45,6 +45,7 @@ pub struct Context {
     greeter_service: String,
     pam_service: String,
     term_mode: TerminalMode,
+    include_greeter_time: bool,
     source_profile: bool,
     runfile: String,
     listener_path: String,
@@ -57,6 +58,7 @@ impl Context {
         greeter_service: String,
         pam_service: String,
         term_mode: TerminalMode,
+        include_greeter_time: bool,
         source_profile: bool,
         runfile: String,
         listener_path: String,
@@ -72,6 +74,7 @@ impl Context {
             greeter_service,
             pam_service,
             term_mode,
+            include_greeter_time,
             source_profile,
             runfile,
             listener_path,
@@ -344,9 +347,9 @@ impl Context {
                 // We got an exit, see if it's something we need to clean up.
                 Ok(WaitStatus::Exited(pid, ..)) | Ok(WaitStatus::Signaled(pid, ..)) => {
                     let mut inner = self.inner.write().await;
-                    let (was_greeter, sesion_length) = match &inner.current {
+                    let (was_greeter, started) = match &inner.current {
                         Some(s) if s.child.owns_pid(pid) => {
-                            let res = (s.is_greeter, s.time.elapsed());
+                            let res = (s.is_greeter, s.time);
                             inner.current = None;
                             res
                         }
@@ -365,7 +368,13 @@ impl Context {
                             let mut inner = self.inner.write().await;
                             inner.current = Some(SessionChildSet {
                                 child: s,
-                                time: Instant::now(),
+                                // A session switch can finish immediately after a long
+                                // interactive login. Rate-limit the whole cycle if requested.
+                                time: if was_greeter && self.include_greeter_time {
+                                    started
+                                } else {
+                                    Instant::now()
+                                },
                                 is_greeter: false,
                             });
                         }
@@ -373,8 +382,9 @@ impl Context {
                             if was_greeter {
                                 return Err("greeter exited without creating a session".into());
                             }
-                            if sesion_length < Duration::from_secs(1) {
-                                sleep(Duration::from_secs(1)).await;
+                            let delay = restart_delay(started.elapsed(), self.include_greeter_time);
+                            if !delay.is_zero() {
+                                sleep(delay).await;
                             }
                             inner.current = Some(SessionChildSet {
                                 child: self.start_greeter().await?,
@@ -414,5 +424,38 @@ impl Context {
             sess.child.term();
         }
         Ok(())
+    }
+}
+
+fn restart_delay(elapsed: Duration, include_greeter_time: bool) -> Duration {
+    let interval = Duration::from_secs(1);
+    if include_greeter_time {
+        interval.saturating_sub(elapsed)
+    } else if elapsed < interval {
+        interval
+    } else {
+        Duration::ZERO
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_session_delay() {
+        let short = Duration::from_millis(200);
+        assert_eq!(restart_delay(short, false), Duration::from_secs(1));
+        assert_eq!(restart_delay(short, true), Duration::from_millis(800));
+        for enabled in [false, true] {
+            assert_eq!(
+                restart_delay(Duration::from_secs(1), enabled),
+                Duration::ZERO
+            );
+            assert_eq!(
+                restart_delay(Duration::from_secs(5), enabled),
+                Duration::ZERO
+            );
+        }
     }
 }

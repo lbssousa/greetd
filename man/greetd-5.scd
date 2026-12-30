@@ -70,6 +70,13 @@ nor deserved its own section.
 	Whether or not to source ~/.profile and /etc/profile if present when running
 	commands. Defaults to true.
 
+*include_greeter_time* = true|false
+	By default, greetd waits one second before restarting the greeter after
+	a user session shorter than one second. When enabled, count time spent
+	in the preceding greeter too and wait only for the remainder of that
+	second. This avoids delaying a return to an existing session while
+	still limiting rapid restarts. Defaults to false.
+
 *runfile* = path-to-runfile
 	Location of greetd's runfile that is created during the first run to prevent
 	the initial session from being run again on session termination or on greetd
