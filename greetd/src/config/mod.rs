@@ -54,6 +54,7 @@ pub struct ConfigTerminal {
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct ConfigGeneral {
+    pub include_greeter_time: bool,
     pub source_profile: bool,
     pub runfile: String,
     pub service: String,
@@ -62,6 +63,7 @@ pub struct ConfigGeneral {
 impl Default for ConfigGeneral {
     fn default() -> Self {
         ConfigGeneral {
+            include_greeter_time: false,
             source_profile: true,
             runfile: RUNFILE.to_string(),
             service: GENERAL_SERVICE.to_string(),
@@ -109,6 +111,11 @@ fn parse_config(config_str: &str) -> Result<ConfigFile, Error> {
                 .map_err(|e| format!("unable to read general.service: {e}"))?;
 
             ConfigGeneral {
+                include_greeter_time: section
+                    .get("include_greeter_time")
+                    .unwrap_or(&"false")
+                    .parse()
+                    .map_err(|e| format!("could not parse include_greeter_time: {e}"))?,
                 source_profile: section
                     .get("source_profile")
                     .unwrap_or(&"true")
@@ -392,6 +399,7 @@ runfile = \"/path/to/greetd.state\"
                     service: "greetd-greeter".to_string(),
                 },
                 general: ConfigGeneral {
+                    include_greeter_time: false,
                     source_profile: false,
                     runfile: "/path/to/greetd.state".to_string(),
                     service: "greetd".to_string(),
@@ -399,6 +407,23 @@ runfile = \"/path/to/greetd.state\"
                 initial_session: None,
             }
         );
+    }
+
+    #[test]
+    fn include_greeter_time() {
+        let parse = |setting: &str| {
+            parse_config(&format!(
+                "[terminal]\nvt = 1\n[default_session]\ncommand = \"agreety\"\n[general]\n{setting}\n"
+            ))
+        };
+        assert!(!parse("").unwrap().general.include_greeter_time);
+        assert!(
+            parse("include_greeter_time = true")
+                .unwrap()
+                .general
+                .include_greeter_time
+        );
+        assert!(parse("include_greeter_time = maybe").is_err());
     }
 
     #[test]
